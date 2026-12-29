@@ -13,6 +13,8 @@
 #include <time.h>
 #include <strings.h>
 #include <unistd.h>
+#include "/home/ghdata/GHLib/CommonHeader.h"
+#include "/home/ghdata/GHLib/UDPSSocket.h"
 
 int day;
 int hour;
@@ -26,17 +28,18 @@ float compensate_humidity(int32_t adc_H);
 int pTempCal[3];
 int pPresCal[9];
 int pHumCal[6];
-int read_print(int file, char *fstring);
+int read_print(int file, char *fstring,char *dstring);
 u_int16_t dig_H1, dig_H3;
 int16_t dig_H2, dig_H4, dig_H5, dig_H6;
 int32_t g_t_fine; // Calculated during temperature compensation
 
-void main() 
+int main(int argc, char *argv[]) 
 {
     // Create I2C bus
     int file;
-    char *bus = "/dev/i2c-1";
-    if((file = open(bus, O_RDWR)) < 0) 
+    char bus[11];
+//    bus = "/dev/i2c-1";
+    if((file = open("/dev/i2c-1", O_RDWR)) < 0) 
     {
         printf("Failed to open the bus. \n");
         exit(1);
@@ -48,19 +51,27 @@ void main()
     int min = tm.tm_min;
     int sec = tm.tm_sec;
     char fstring[128];
+    char dstring[128];
     //sprintf(fstring,"/home/rock/t_data_%d_%d_%d_%d",day,hour,min,sec);
     sprintf(fstring,"/home/ghdata/t_data_current");
     ioctl(file,I2C_SLAVE,0x76);
     getTempCal(file,pTempCal); 
     getPresCal(file,pPresCal); 
     getHumCal(file,pHumCal); 
+    SSocket *pDataSender;
+
+    
+    pDataSender = new UDPSSocket();
+    pDataSender->createMe(GH_IPC_LPORT,"192.168.1.110",0,200,0,1);
     while(1)
     {
-        read_print(file, fstring);
+        read_print(file, fstring, dstring);
+        pDataSender->sendClientData(dstring,128);
         sleep(1);
     }
+    return 0;
 }
-int read_print(int file, char *fstring)
+int read_print(int file, char *fstring, char *dString)
 {
 
     FILE *fp1;
@@ -140,6 +151,7 @@ int read_print(int file, char *fstring)
     double pressure = (p + (var1 + var2 + ((double)pPresCal[7])) / 16.0) / 100;
     
     // Output data to screen
+    sprintf(dString," %s %.2f hPa %.2f deg C %.2f hum %d\n",hostname, pressure, fTemp,nHumPercent, epoch_time);
     fprintf(fp1," %s %.2f hPa %.2f deg C %.2f hum %d\n",hostname, pressure, fTemp,nHumPercent, epoch_time);
     printf(" %.2f hPa %.2f deg C %.2f hum %d\n", pressure, fTemp,nHumPercent, epoch_time);
 #ifdef NOT
@@ -293,7 +305,7 @@ int bmeConfig(int file)
 
     return nChipId;
 }
-int16_t dig_H2, dig_H4, dig_H5, dig_H6;
+//int16_t dig_H2, dig_H4, dig_H5, dig_H6;
 // Example compensation function based on BME280 datasheet
 
 float compensate_humidity(int32_t adc_H) {
